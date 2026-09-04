@@ -39,8 +39,10 @@ original/sample content created for this project.
 vida/
 ├── backend/                  # Express API + Prisma
 │   ├── prisma/
-│   │   ├── schema.prisma     # data model
-│   │   └── seed.ts           # 8 sample trips
+│   │   ├── schema.prisma        # data model (SQLite, local dev)
+│   │   ├── schema.vercel.prisma # data model (PostgreSQL, Vercel)
+│   │   ├── generate-client.cjs  # picks schema from DATABASE_URL
+│   │   └── seed.ts              # 8 sample trips
 │   └── src/
 │       ├── routes/           # auth, trips, plan+refine, expert
 │       ├── services/         # planner (system prompt + guardrails), serializers
@@ -52,9 +54,11 @@ vida/
 │       ├── components/       # shared UI
 │       └── lib/              # api client, content/copy, pdf, categories
 ├── package.json              # npm workspaces + dev scripts
+├── scripts/build.mjs         # build orchestrator (emits Vercel Build Output API)
 ├── .env.example
 ├── Dockerfile                # single container: API + built frontend
-└── docker-compose.yml        # optional PostgreSQL + API
+├── docker-compose.yml        # optional PostgreSQL + API
+└── vercel.json               # Vercel settings
 ```
 
 ---
@@ -159,9 +163,23 @@ Send `Accept: text/event-stream` to receive `stage` events followed by `complete
 
 ## 🗄️ Using PostgreSQL (production)
 
-1. Edit `backend/prisma/schema.prisma` → `provider = "postgresql"`.
-2. Set `DATABASE_URL="postgresql://user:pass@host:5432/db"`.
-3. `npm run db:migrate` then `npm run db:seed`.
+The repo ships **two Prisma schemas** and a tiny generator that picks the right
+one automatically from `DATABASE_URL` (`backend/prisma/generate-client.cjs`):
+
+- `file:` / sqlite → `schema.prisma` (SQLite, local dev)
+- `postgresql://` / `postgres://` → `schema.vercel.prisma` (PostgreSQL + the
+  binary targets Lambda needs)
+
+So you can point any command at Postgres without editing files:
+
+```bash
+export DATABASE_URL="postgresql://user:pass@host:5432/db"
+
+# generate the matching client, push the schema, then seed sample trips
+npm run db:generate -w backend
+npx prisma db push --schema backend/prisma/schema.vercel.prisma
+DATABASE_URL="$DATABASE_URL" npx tsx backend/prisma/seed.ts
+```
 
 (`docker-compose.yml` spins up a Postgres service ready for this.)
 
@@ -181,14 +199,70 @@ Postgres for anything serious. See `docker-compose.yml` for the env wiring.
 
 ---
 
-## ☁️ Deployment notes
+## ▲ Deploy to Vercel (single project, recommended)
+
+The repo is wired for a **one-click import** — the root `build` script compiles
+backend + frontend and, when Vercel sets `VERCEL=1`, emits the **Vercel Build
+Output API** bundle (`.vercel/output`: static SPA + one Express Node function).
+Everything runs on a single origin, so session cookies and streaming work
+normally.
+
+```bash
+# 1. Make a GitHub repo and push this project (see "Publish to GitHub" below)
+# 2. In Vercel → New Project → Import the repo
+# 3. Framework preset: "Other"   (Build Command stays `npm run build`)
+# 4. Add the environment variables (below) and Deploy
+```
+
+**Required env vars on Vercel**
+
+| Variable | Example | Notes |
+| --- | --- | --- |
+| `DATABASE_URL` | `postgresql://…@neon.tech/…` | Postgres — the build auto-switches to the Postgres schema. Free tiers: Neon / Supabase |
+| `SESSION_SECRET` | long random string | signs nothing literally but hardens cookies |
+
+**Optional env vars**
+
+| Variable | Notes |
+| --- | --- |
+| `OPENAI_API_KEY` / `LLM_API_KEY` | live AI plans (unset → built-in demo planner) |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Google sign-in; set `GOOGLE_REDIRECT_URI` to `https://<your-app>.vercel.app/api/auth/google/callback` |
+
+**After first deploy** — create the schema and seed the 8 sample trips into the
+Vercel Postgres (run locally against the same URL, or a `prisma db push` one-off):
+
+```bash
+export DATABASE_URL="postgresql://…"   # your Neon/Supabase URL
+npm run db:generate -w backend
+npx prisma db push --schema backend/prisma/schema.vercel.prisma
+npx tsx backend/prisma/seed.ts
+```
+
+> Vercel function timeouts: demo plans (mock AI) finish instantly. For long live-LLM
+> responses keep them under the function duration limit (default 10s on Hobby,
+> 60s on Pro) — the mock planner is unaffected.
+
+### How the build works
+
+```
+npm run build            scripts/build.mjs
+  ├─ backend (tsc)  ──►  frontend (vite)
+  └─ if VERCEL=1  ──►  .vercel/output
+        ├─ static/                  served from the edge
+        └─ functions/api.func/      Express app (API + SPA fallback, same origin)
+```
+
+---
+
+## ☁️ Other deployment notes
 
 **Docker / VPS:** `docker compose up --build -d` (single container, SQLite volume or
-attached Postgres).
+attached Postgres) — see the Docker section.
 
-**Vercel-style split:** deploy `frontend/` as a static site (Vite build) pointing
-`VITE_API_BASE` at the hosted API, and run `backend/` on a Node host (or convert
-Express handlers to serverless if you need true Functions — not included here).
+**Alternative Vercel split:** if you prefer separate projects, deploy `frontend/`
+as a static site (Vite) with `VITE_API_BASE` pointing at the API, and host the
+API elsewhere. Note this puts auth on a different origin, so cookies must be
+`SameSite=None; Secure` — the single-project setup above avoids that entirely.
 
 Whatever you do: set a strong `SESSION_SECRET`, configure
 `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` for Google sign-in, and never commit `.env`.
@@ -200,12 +274,27 @@ Whatever you do: set a strong `SESSION_SECRET`, configure
 | Command | What it does |
 | --- | --- |
 | `npm run dev` | Backend (tsx watch) + frontend (Vite) |
-| `npm run build` | Compile backend (tsc) + bundle frontend (vite) |
+| `npm run build` | Compile backend + frontend (adds the Vercel bundle when `VERCEL=1`) |
+| `npm run vercel:build` | Local build + assemble `.vercel/output` (what Vercel runs) |
+| `npm run build:local` | Just compile backend + frontend |
 | `npm start` | Run the compiled backend (serves `frontend/dist` if present) |
 | `npm run db:push` | Sync Prisma schema to the DB |
 | `npm run db:seed` | Seed 8 sample trips (idempotent) |
 | `npm run db:reset` | Wipe + recreate DB and reseed |
 | `npm run typecheck` *(per package)* | TS type checks |
+
+---
+
+## 🐙 Publish to GitHub
+
+```bash
+git init
+git add .
+git commit -m "Amble — AI trip planner (React + Express + Prisma)"
+gh repo create amble-ai-trip-planner --private --source=. --push
+```
+
+Then import the repository in Vercel as described above.
 
 ---
 

@@ -1,0 +1,119 @@
+// Amble — Prisma schema for Vercel (serverless) deployments.
+// Identical models to schema.prisma but with a PostgreSQL datasource plus the
+// binary targets needed on AWS Lambda. The build chooses this file
+// automatically when DATABASE_URL points at Postgres (see prisma/generate-client.cjs).
+// Local dev keeps schema.prisma (SQLite).
+
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "linux-openssl-3.0.x", "linux-openssl-1.0.x", "debian-openssl-1.1.x", "linux-musl-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id             String     @id @default(cuid())
+  email          String     @unique
+  name           String?
+  passwordHash   String?
+  image          String?
+  authProvider   String     @default("email") // email | google
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+  sessions       Session[]
+  trips          Trip[]
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+model Trip {
+  id              String          @id @default(cuid())
+  userId          String?
+  user            User?           @relation(fields: [userId], references: [id], onDelete: SetNull)
+  title           String
+  summary         String?
+  destinationsRaw String          @default("[]")
+  interestsRaw    String          @default("[]")
+  startDate       DateTime?
+  endDate         DateTime?
+  travelers       Int?
+  budget          String?
+  pace            String?
+  status          String          @default("PLANNING")
+  isSample        Boolean         @default(false)
+  currency        String          @default("USD")
+  coverImage      String?
+  shareToken      String?         @unique
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  days            ItineraryDay[]
+  messages        ChatMessage[]
+  expertRequests  ExpertRequest[]
+
+  @@index([userId])
+}
+
+model ItineraryDay {
+  id        String          @id @default(cuid())
+  tripId    String
+  trip      Trip            @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  dayNumber Int
+  date      DateTime?
+  title     String?
+  theme     String?
+  createdAt DateTime        @default(now())
+  items     ItineraryItem[]
+
+  @@unique([tripId, dayNumber])
+}
+
+model ItineraryItem {
+  id            String        @id @default(cuid())
+  dayId         String
+  day           ItineraryDay  @relation(fields: [dayId], references: [id], onDelete: Cascade)
+  timeOfDay     String
+  order         Int           @default(0)
+  title         String
+  description   String        @default("")
+  category      String        @default("activity")
+  location      String?
+  estimatedCost Float?
+  lat           Float?
+  lng           Float?
+  createdAt     DateTime      @default(now())
+
+  @@index([dayId])
+}
+
+model ChatMessage {
+  id        String   @id @default(cuid())
+  tripId    String
+  trip      Trip     @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  role      String
+  content   String
+  createdAt DateTime @default(now())
+
+  @@index([tripId])
+}
+
+model ExpertRequest {
+  id        String   @id @default(cuid())
+  name      String
+  email     String
+  tripId    String?
+  trip      Trip?    @relation(fields: [tripId], references: [id], onDelete: SetNull)
+  message   String
+  status    String   @default("PENDING")
+  createdAt DateTime @default(now())
+}

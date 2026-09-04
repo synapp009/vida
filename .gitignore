@@ -5,6 +5,10 @@ node_modules/
 dist/
 build/
 
+# vercel
+.vercel/
+.vercel/output/
+
 # environment
 .env
 .env.local

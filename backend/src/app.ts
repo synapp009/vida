@@ -31,9 +31,16 @@ export function createApp() {
     res.status(404).json({ error: "Not found." });
   });
 
-  // In production/Docker the frontend build is served from ../frontend/dist.
-  const distDir = path.resolve(__dirname, "../../frontend/dist");
-  if (fs.existsSync(distDir)) {
+  // In production the built frontend is served from ../frontend/dist. On Vercel
+  // the bundle also carries a copy next to the compiled server, so probe a few
+  // candidate locations and serve whichever one contains an index.html.
+  const distCandidates = [
+    path.resolve(__dirname, "../../frontend/dist"), // local: backend/dist → repo/frontend/dist
+    path.resolve(__dirname, "../frontend/dist"), // vercel fn: server/ → fn/frontend/dist
+    path.resolve(process.cwd(), "frontend/dist"),
+  ];
+  const distDir = distCandidates.find((d) => fs.existsSync(path.join(d, "index.html")));
+  if (distDir) {
     app.use(express.static(distDir));
     app.use((req: Request, res: Response, next: NextFunction) => {
       if (req.method !== "GET" || req.path.startsWith("/api")) return next();
