@@ -1,0 +1,48 @@
+services:
+  api:
+    build: .
+    image: amble:latest
+    container_name: amble
+    ports:
+      - "4000:4000"
+    environment:
+      PORT: "4000"
+      NODE_ENV: production
+      # SQLite lives in the mounted volume (absolute path)
+      DATABASE_URL: "file:/data/dev.db"
+      CLIENT_ORIGIN: "http://localhost:4000"
+      SESSION_SECRET: "${SESSION_SECRET:-change-me-to-a-long-random-string}"
+      # --- AI ---  (leave unset to run the built-in demo planner)
+      # OPENAI_API_KEY: "${OPENAI_API_KEY:-}"
+      # LLM_MODEL: "gpt-4o-mini"
+      # --- Optional Google OAuth ---
+      # GOOGLE_CLIENT_ID: "${GOOGLE_CLIENT_ID:-}"
+      # GOOGLE_CLIENT_SECRET: "${GOOGLE_CLIENT_SECRET:-}"
+      # GOOGLE_REDIRECT_URI: "http://localhost:4000/api/auth/google/callback"
+      # Seed sample trips on the first boot:
+      SEED_ON_START: "true"
+    volumes:
+      - dbdata:/data
+    restart: unless-stopped
+
+  # ------------------------------------------------------------------
+  # PostgreSQL option:
+  #   1. edit backend/prisma/schema.prisma → provider = "postgresql"
+  #   2. uncomment the service below and the DATABASE_URL line above
+  #      (switch the comment to DATABASE_URL: "${DATABASE_URL}")
+  #   3. docker compose up --build
+  # ------------------------------------------------------------------
+  # db:
+  #   image: postgres:16-alpine
+  #   environment:
+  #     POSTGRES_USER: amble
+  #     POSTGRES_PASSWORD: amble
+  #     POSTGRES_DB: amble
+  #   volumes:
+  #     - pgdata:/var/lib/postgresql/data
+  #   ports:
+  #     - "5432:5432"
+
+volumes:
+  dbdata:
+  # pgdata:

@@ -1,0 +1,118 @@
+// Amble — Prisma schema
+// Local dev uses SQLite (DATABASE_URL="file:./dev.db").
+// For PostgreSQL: change provider to "postgresql" and set DATABASE_URL to a
+// postgres connection string, then run `npm run db:migrate`.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id             String          @id @default(cuid())
+  email          String          @unique
+  name           String?
+  passwordHash   String?
+  image          String?
+  authProvider   String          @default("email") // email | google
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  sessions       Session[]
+  trips          Trip[]
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+model Trip {
+  id              String          @id @default(cuid())
+  userId          String?
+  user            User?           @relation(fields: [userId], references: [id], onDelete: SetNull)
+  title           String
+  summary         String?
+  // Destinations & interests are stored as JSON string arrays (SQLite-safe).
+  destinationsRaw String          @default("[]")
+  interestsRaw    String          @default("[]")
+  startDate       DateTime?
+  endDate         DateTime?
+  travelers       Int?
+  budget          String?
+  pace            String?
+  status          String          @default("PLANNING") // PLANNING | SAVED | EXPERT_REQUESTED
+  isSample        Boolean         @default(false)
+  currency        String          @default("USD")
+  coverImage      String?
+  shareToken      String?         @unique
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  days            ItineraryDay[]
+  messages        ChatMessage[]
+  expertRequests  ExpertRequest[]
+
+  @@index([userId])
+}
+
+model ItineraryDay {
+  id        String          @id @default(cuid())
+  tripId    String
+  trip      Trip            @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  dayNumber Int
+  date      DateTime?
+  title     String?
+  theme     String?
+  createdAt DateTime        @default(now())
+  items     ItineraryItem[]
+
+  @@unique([tripId, dayNumber])
+}
+
+model ItineraryItem {
+  id            String        @id @default(cuid())
+  dayId         String
+  day           ItineraryDay  @relation(fields: [dayId], references: [id], onDelete: Cascade)
+  timeOfDay     String        // MORNING | AFTERNOON | EVENING | FLEX
+  order         Int           @default(0)
+  title         String
+  description   String         @default("")
+  category      String         @default("activity") // activity | food | stay | flight | transport | note
+  location      String?
+  estimatedCost Float?
+  lat           Float?
+  lng           Float?
+  createdAt     DateTime      @default(now())
+
+  @@index([dayId])
+}
+
+model ChatMessage {
+  id        String   @id @default(cuid())
+  tripId    String
+  trip      Trip     @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  role      String   // user | assistant
+  content   String
+  createdAt DateTime @default(now())
+
+  @@index([tripId])
+}
+
+model ExpertRequest {
+  id        String   @id @default(cuid())
+  name      String
+  email     String
+  tripId    String?
+  trip      Trip?    @relation(fields: [tripId], references: [id], onDelete: SetNull)
+  message   String
+  status    String   @default("PENDING") // PENDING | ASSIGNED | DONE
+  createdAt DateTime @default(now())
+}
